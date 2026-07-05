@@ -1,8 +1,5 @@
 using BulkHeadUsingPolly.Services;
 using Microsoft.AspNetCore.Mvc;
-using Polly.Bulkhead;
-using Polly.CircuitBreaker;
-using Polly.Timeout;
 
 namespace BulkHeadUsingPolly.Controllers
 {

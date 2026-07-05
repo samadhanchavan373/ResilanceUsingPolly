@@ -1,10 +1,16 @@
 ﻿using Polly;
 using BulkHeadUsingPolly;
+using Microsoft.ApplicationInsights;
 using Microsoft.Extensions.Http.Resilience;
 using BulkHeadUsingPolly.Services;
 using Polly.Timeout;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Configuration.AddJsonFile("appsettings.local.json", optional: true, reloadOnChange: true);
+
+// Reads APPLICATIONINSIGHTS_CONNECTION_STRING from the environment;
+// no-ops silently when it's unset, so the app runs fine without it.
+builder.Services.AddApplicationInsightsTelemetry();
 
 builder.Services.AddHttpClient("ResilientClient")
     .ConfigureHttpClient(c => c.Timeout = Timeout.InfiniteTimeSpan)
@@ -12,6 +18,8 @@ builder.Services.AddHttpClient("ResilientClient")
     {
         var circuitStore =
             context.ServiceProvider.GetRequiredService<CircuitStateStore>();
+        var telemetryClient =
+            context.ServiceProvider.GetRequiredService<TelemetryClient>();
 
         // IMPORTANT: Policies are added in the order they wrap each other
         // The FIRST added policy is the OUTERMOST
@@ -61,18 +69,21 @@ builder.Services.AddHttpClient("ResilientClient")
             {
                 Console.WriteLine("🔴 [Circuit Breaker] Circuit OPENED - blocking requests for 120 seconds");
                 circuitStore.SetOpen();
+                telemetryClient.TrackEvent("CircuitBreakerOpened");
                 return ValueTask.CompletedTask;
             },
             OnHalfOpened = _ =>
             {
                 Console.WriteLine("🟡 [Circuit Breaker] Circuit HALF-OPEN - testing with trial request");
                 circuitStore.SetHalfOpen();
+                telemetryClient.TrackEvent("CircuitBreakerHalfOpened");
                 return ValueTask.CompletedTask;
             },
             OnClosed = _ =>
             {
                 Console.WriteLine("🟢 [Circuit Breaker] Circuit CLOSED - normal operation resumed");
                 circuitStore.SetClosed();
+                telemetryClient.TrackEvent("CircuitBreakerClosed");
                 return ValueTask.CompletedTask;
             }
         });
@@ -109,6 +120,11 @@ builder.Services.AddHttpClient("ResilientClient")
             OnRetry = args =>
             {
                 Console.WriteLine($"🔄 [Retry] Starting retry attempt {args.AttemptNumber} after {args.RetryDelay.TotalSeconds}s delay");
+                telemetryClient.TrackEvent("RetryAttempted", new Dictionary<string, string>
+                {
+                    ["AttemptNumber"] = args.AttemptNumber.ToString(),
+                    ["RetryDelaySeconds"] = args.RetryDelay.TotalSeconds.ToString()
+                });
                 return ValueTask.CompletedTask;
             }
         });
@@ -120,6 +136,7 @@ builder.Services.AddHttpClient("ResilientClient")
             OnTimeout = args =>
             {
                 Console.WriteLine("⏱️ [Timeout] Request exceeded 3 seconds - timing out");
+                telemetryClient.TrackEvent("RequestTimedOut");
                 return ValueTask.CompletedTask;
             }
         });

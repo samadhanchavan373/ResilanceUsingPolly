@@ -478,3 +478,6 @@ $RECYCLE.BIN/
 /OrderApi/bin/Debug/net8.0/OrderApi.dll
 **/bin/
 **/obj/
+
+# Local-only settings (never committed)
+appsettings.local.json
